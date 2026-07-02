@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import axios from 'axios';
-import { Upload, Download, X, Settings2, Loader2, CheckCircle2, AlertCircle, ShieldCheck } from 'lucide-react';
+import { Upload, Download, X, Settings2, Loader2, CheckCircle2, AlertCircle, ShieldCheck, FolderPlus, Folder, Link2, Cloud, ChevronDown } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getFormatIcon, FORMAT_GROUPS_WITH_ICONS } from '../constants/formatIcons';
 import { getToolById } from '../constants/tools';
@@ -33,6 +33,96 @@ export default function ConverterWorkspace({ initialToolId }: ConverterWorkspace
   const [mode, setMode] = useState<'convert' | 'compress'>('convert');
   const [selectedCompressTool, setSelectedCompressTool] = useState<string>('all');
   const [quality, setQuality] = useState(75);
+
+  const [isUploadDropdownOpen, setIsUploadDropdownOpen] = useState(false);
+  const [isUrlModalOpen, setIsUrlModalOpen] = useState(false);
+  const [urlSource, setUrlSource] = useState<'url' | 'dropbox' | 'google-drive' | 'onedrive'>('url');
+  const [inputUrl, setInputUrl] = useState('');
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+
+  // Close dropdown on click outside
+  useEffect(() => {
+    if (!isUploadDropdownOpen) return;
+    const clickOutside = () => setIsUploadDropdownOpen(false);
+    window.addEventListener('click', clickOutside);
+    return () => window.removeEventListener('click', clickOutside);
+  }, [isUploadDropdownOpen]);
+
+  const handleUrlImport = async () => {
+    if (!inputUrl.trim()) return;
+    setIsDownloading(true);
+    setDownloadError('');
+    try {
+      let directUrl = inputUrl.trim();
+
+      // Convert sharing links to direct download links
+      if (urlSource === 'dropbox') {
+        if (directUrl.includes('dl=0')) {
+          directUrl = directUrl.replace('dl=0', 'dl=1');
+        } else if (!directUrl.includes('dl=1') && !directUrl.includes('raw=1')) {
+          directUrl += (directUrl.includes('?') ? '&' : '?') + 'raw=1';
+        }
+      } else if (urlSource === 'google-drive') {
+        const match = directUrl.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+        if (match && match[1]) {
+          directUrl = `https://docs.google.com/uc?export=download&id=${match[1]}`;
+        }
+      }
+
+      // Download file using proxy endpoint
+      const response = await fetch(`${API}/api/proxy-download?url=${encodeURIComponent(directUrl)}`);
+      if (!response.ok) {
+        throw new Error('Failed to download file from URL');
+      }
+
+      // Extract filename from headers
+      let filename = 'downloaded_file';
+      const disposition = response.headers.get('content-disposition');
+      if (disposition) {
+        const filenameMatch = disposition.match(/filename="?([^"]+)"?/);
+        if (filenameMatch && filenameMatch[1]) {
+          filename = filenameMatch[1];
+        }
+      }
+
+      if (filename === 'downloaded_file') {
+        try {
+          const parsedUrl = new URL(directUrl);
+          const base = parsedUrl.pathname.split('/').pop();
+          if (base && base.includes('.')) {
+            filename = base;
+          }
+        } catch (e) {}
+      }
+
+      const blob = await response.blob();
+      const ext = filename.split('.').pop()?.toLowerCase() || '';
+      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+
+      if (mode === 'compress' && !allowedCompressExts.includes(ext)) {
+        throw new Error(`Unsupported file type (.${ext.toUpperCase()}) for this compressor.`);
+      }
+
+      const maxFiles = isAuthenticated ? MEMBER_BATCH_MAX : 1;
+      setFiles(prev => {
+        const next = [...prev, file];
+        if (next.length > maxFiles) {
+          setDownloadError(`Limit reached. Maximum ${maxFiles} file(s) allowed.`);
+          return prev;
+        }
+        return next;
+      });
+
+      setInputUrl('');
+      setIsUrlModalOpen(false);
+    } catch (err: any) {
+      console.error(err);
+      setDownloadError(err.message || 'Error downloading file. Please check the URL.');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
   const [compressionPreset, setCompressionPreset] = useState<'high' | 'balanced' | 'small' | 'custom'>('balanced');
   const [showSettings, setShowSettings] = useState(false);
   const [status, setStatus] = useState('');
@@ -422,9 +512,114 @@ export default function ConverterWorkspace({ initialToolId }: ConverterWorkspace
             ? `Supports: ${allowedCompressExts.map(e => `.${e.toUpperCase()}`).join(', ')}`
             : 'All file types supported. Batch processing for signed in users.'}
         </p>
-        <button className="converter-upload-btn" onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}>
-          <Upload size={18} /> Choose Files
-        </button>
+        {/* Split Dropdown Button */}
+        <div className="converter-split-btn-container" onClick={(e) => e.stopPropagation()}>
+          <button
+            className="converter-split-btn-main"
+            onClick={(e) => {
+              e.stopPropagation();
+              fileInputRef.current?.click();
+            }}
+          >
+            <FolderPlus size={18} /> Choose Files
+          </button>
+          <button
+            className="converter-split-btn-arrow"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsUploadDropdownOpen(!isUploadDropdownOpen);
+            }}
+          >
+            <ChevronDown size={16} />
+          </button>
+
+          {isUploadDropdownOpen && (
+            <div className="converter-upload-dropdown-menu">
+              <button
+                className="converter-upload-dropdown-item"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsUploadDropdownOpen(false);
+                  fileInputRef.current?.click();
+                }}
+              >
+                <Folder size={18} color="white" />
+                <span>From Device</span>
+              </button>
+              <button
+                className="converter-upload-dropdown-item"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsUploadDropdownOpen(false);
+                  setUrlSource('dropbox');
+                  setInputUrl('');
+                  setDownloadError('');
+                  setIsUrlModalOpen(true);
+                }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="white">
+                  <path d="M6 2L1 5.3L6 8.6L11 5.3L6 2Z" />
+                  <path d="M18 2L13 5.3L18 8.6L23 5.3L18 2Z" />
+                  <path d="M6 10L1 13.3L6 16.6L11 13.3L6 10Z" />
+                  <path d="M18 10L13 13.3L18 16.6L23 13.3L18 10Z" />
+                  <path d="M6 18.6L11 15.3L16 18.6L11 21.9L6 18.6Z" />
+                </svg>
+                <span>From Dropbox</span>
+              </button>
+              <button
+                className="converter-upload-dropdown-item"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsUploadDropdownOpen(false);
+                  setUrlSource('google-drive');
+                  setInputUrl('');
+                  setDownloadError('');
+                  setIsUrlModalOpen(true);
+                }}
+              >
+                <svg width="18" height="18" viewBox="0 0 87.3 78" xmlns="http://www.w3.org/2000/svg">
+                  <path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/>
+                  <path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/>
+                  <path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/>
+                  <path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/>
+                  <path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/>
+                  <path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 27h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/>
+                </svg>
+                <span>From Google Drive</span>
+              </button>
+              <button
+                className="converter-upload-dropdown-item"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsUploadDropdownOpen(false);
+                  setUrlSource('onedrive');
+                  setInputUrl('');
+                  setDownloadError('');
+                  setIsUrlModalOpen(true);
+                }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M19.5 12.5c.17-.32.5-.5.84-.5H21a3 3 0 0 0 0-6h-.81A5 5 0 0 0 11.1 7.5H11a4 4 0 0 0 0 8h7.5a2.5 2.5 0 0 0 1-4.79v-.21z"/>
+                </svg>
+                <span>From OneDrive</span>
+              </button>
+              <button
+                className="converter-upload-dropdown-item"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsUploadDropdownOpen(false);
+                  setUrlSource('url');
+                  setInputUrl('');
+                  setDownloadError('');
+                  setIsUrlModalOpen(true);
+                }}
+              >
+                <Link2 size={18} color="white" />
+                <span>From Url</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* File Preview Grid */}
@@ -597,6 +792,103 @@ export default function ConverterWorkspace({ initialToolId }: ConverterWorkspace
           </li>
         </ol>
       </div>
+      {/* URL Import Modal */}
+      {isUrlModalOpen && (
+        <div className="modal-overlay" onClick={() => setIsUrlModalOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 className="modal-title">
+                {urlSource === 'dropbox' && (
+                  <>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="#0061fe" style={{ marginRight: '4px' }}>
+                      <path d="M6 2L1 5.3L6 8.6L11 5.3L6 2Z" />
+                      <path d="M18 2L13 5.3L18 8.6L23 5.3L18 2Z" />
+                      <path d="M6 10L1 13.3L6 16.6L11 13.3L6 10Z" />
+                      <path d="M18 10L13 13.3L18 16.6L23 13.3L18 10Z" />
+                      <path d="M6 18.6L11 15.3L16 18.6L11 21.9L6 18.6Z" />
+                    </svg>
+                    Import from Dropbox
+                  </>
+                )}
+                {urlSource === 'google-drive' && (
+                  <>
+                    <svg width="18" height="18" viewBox="0 0 24 24" style={{ marginRight: '4px' }}>
+                      <path d="M19.43 12.98L12.34.7h-4.68l7.09 12.28z" fill="#FFC107" />
+                      <path d="M10.25 15l-3.5-6.07-6.75 11.69h7.02l3.23-5.62z" fill="#137333" />
+                      <path d="M12.34 12.98H24l-5.12-8.87H7.09l5.25 8.87z" fill="#1A73E8" />
+                    </svg>
+                    Import from Google Drive
+                  </>
+                )}
+                {urlSource === 'onedrive' && (
+                  <>
+                    <Cloud size={18} color="#0078d4" style={{ marginRight: '4px' }} />
+                    Import from OneDrive
+                  </>
+                )}
+                {urlSource === 'url' && (
+                  <>
+                    <Link2 size={18} style={{ marginRight: '4px' }} />
+                    Import from URL
+                  </>
+                )}
+              </h2>
+              <button className="modal-close-btn" onClick={() => setIsUrlModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <input
+              type="text"
+              className="modal-input"
+              placeholder={
+                urlSource === 'dropbox' ? 'Paste Dropbox public link here...' :
+                urlSource === 'google-drive' ? 'Paste Google Drive share link here...' :
+                urlSource === 'onedrive' ? 'Paste OneDrive public link here...' :
+                'Paste direct file URL here...'
+              }
+              value={inputUrl}
+              onChange={(e) => setInputUrl(e.target.value)}
+              disabled={isDownloading}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !isDownloading) {
+                  handleUrlImport();
+                }
+              }}
+            />
+
+            {downloadError && (
+              <div className="modal-error">
+                {downloadError}
+              </div>
+            )}
+
+            <div className="modal-actions">
+              <button
+                className="modal-btn-cancel"
+                onClick={() => setIsUrlModalOpen(false)}
+                disabled={isDownloading}
+              >
+                Cancel
+              </button>
+              <button
+                className="modal-btn-primary"
+                onClick={handleUrlImport}
+                disabled={isDownloading || !inputUrl.trim()}
+              >
+                {isDownloading ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    Importing...
+                  </>
+                ) : (
+                  'Import File'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

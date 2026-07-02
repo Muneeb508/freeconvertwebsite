@@ -58,6 +58,35 @@ app.use('/api/auth', authRoutes);
 app.use('/api/auth/blogs', blogRoutes); // Using this prefix based on previous layout
 app.use('/api/pages', pageRoutes);
 
+app.get('/api/proxy-download', async (req, res) => {
+  const { url } = req.query;
+  if (!url) {
+    return res.status(400).json({ message: 'No URL provided' });
+  }
+
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      return res.status(400).json({ message: `Failed to fetch file: ${response.statusText}` });
+    }
+
+    const contentType = response.headers.get('content-type');
+    const contentDisposition = response.headers.get('content-disposition');
+
+    if (contentType) {
+      res.setHeader('content-type', contentType);
+    }
+    if (contentDisposition) {
+      res.setHeader('content-disposition', contentDisposition);
+    }
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    return res.send(buffer);
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
 // Convert routes
 app.post('/api/convert/upload', jwtOptional, upload.single('file'), async (req, res) => {
   if (!req.file) {

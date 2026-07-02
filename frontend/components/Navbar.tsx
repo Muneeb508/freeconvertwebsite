@@ -88,67 +88,26 @@ export default function Navbar() {
           </div>
         </div>
 
-        <div className="nav-links" style={{ display: 'flex', gap: '1.5rem', alignItems: 'center' }}>
-          <Link href="/blog" style={{
-            fontSize: '0.9rem',
-            fontWeight: 600,
-            color: 'var(--text-muted)',
-            textDecoration: 'none',
-            transition: 'color 0.2s'
-          }}>
+        <div className="navbar-right">
+          <Link href="/blog" className="navbar-blog-link">
             Blog
           </Link>
           {isAuthenticated ? (
             <>
-              <Link href="/profile" style={{ 
-                fontSize: '0.9rem', 
-                fontWeight: 600, 
-                color: 'var(--text-main)', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.5rem',
-                textDecoration: 'none'
-              }}>
-                <User size={18} /> {user?.username}
+              <Link href="/profile" className="navbar-user-link">
+                <User size={16} />
+                <span className="navbar-username">{user?.username}</span>
               </Link>
-              <button onClick={handleLogout} style={{ 
-                fontSize: '0.9rem', 
-                fontWeight: 600, 
-                color: '#f87171', 
-                background: 'none', 
-                border: 'none', 
-                cursor: 'pointer', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.25rem' 
-              }}>
-                <LogOut size={18} /> Logout
+              <button onClick={handleLogout} className="navbar-logout-btn">
+                <LogOut size={16} /> Logout
               </button>
             </>
           ) : (
             <>
-              <Link href="/login" style={{ 
-                fontSize: '0.9rem', 
-                fontWeight: 600, 
-                color: 'var(--text-muted)', 
-                textDecoration: 'none',
-                transition: 'color 0.2s'
-              }} className="hover:text-white">
+              <Link href="/login" className="navbar-login-link">
                 Log In
               </Link>
-              <Link 
-                href="/signup" 
-                style={{ 
-                  background: 'var(--primary-gradient)',
-                  padding: '0.625rem 1.25rem', 
-                  fontSize: '0.9rem',
-                  fontWeight: 700,
-                  borderRadius: '10px',
-                  color: 'white',
-                  textDecoration: 'none',
-                  boxShadow: '0 4px 15px rgba(99, 102, 241, 0.3)'
-                }}
-              >
+              <Link href="/signup" className="navbar-signup-btn">
                 Sign Up
               </Link>
             </>
